@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ReviewScope — Fake Review Detector</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0c0e11;
+    --surface: #14171c;
+    --surface2: #1b1f27;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #e8eaf0;
+    --muted: #7a7f8f;
+    --accent: #6c63ff;
+    --accent2: #a78bfa;
+    --danger: #ff4d6d;
+    --danger-bg: rgba(255,77,109,0.1);
+    --success: #22d3a0;
+    --success-bg: rgba(34,211,160,0.1);
+    --warn: #f59e0b;
+    --font-serif: 'DM Serif Display', Georgia, serif;
+    --font-body: 'Sora', sans-serif;
+    --font-mono: 'DM Mono', monospace;
+    --radius: 14px;
+    --radius-sm: 8px;
+    --glow-fake: 0 0 40px rgba(255,77,109,0.18);
+    --glow-real: 0 0 40px rgba(34,211,160,0.18);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ─── Animated grid background ─── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(108,99,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(108,99,255,0.04) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 0 24px 80px; }
+
+  /* ─── Header ─── */
+  header {
+    padding: 52px 0 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .logo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(108,99,255,0.12);
+    border: 1px solid rgba(108,99,255,0.3);
+    border-radius: 100px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--accent2);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .logo-badge .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent2);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.7); }
+  }
+  h1 {
+    font-family: var(--font-serif);
+    font-size: clamp(36px, 6vw, 58px);
+    font-weight: 400;
+    line-height: 1.05;
+    letter-spacing: -0.01em;
+    color: #fff;
+  }
+  h1 em { font-style: italic; color: var(--accent2); }
+  .subtitle {
+    font-size: 15px;
+    color: var(--muted);
+    max-width: 520px;
+    line-height: 1.65;
+  }
+
+  /* ─── Main grid ─── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 700px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ─── Cards ─── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    transition: border-color 0.2s;
+  }
+  .card:hover { border-color: var(--border2); }
+
+  label.field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  textarea, input[type="text"], input[type="number"] {
+    width: 100%;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 14px;
+    padding: 12px 14px;
+    outline: none;
+    resize: vertical;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  textarea:focus, input:focus {
+    border-color: rgba(108,99,255,0.5);
+    box-shadow: 0 0 0 3px rgba(108,99,255,0.1);
+  }
+  textarea { min-height: 140px; }
+  input[type="number"] { -moz-appearance: textfield; }
+  input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+
+  /* ─── Star rating ─── */
+  .star-row { display: flex; gap: 4px; }
+  .star {
+    width: 32px; height: 32px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    border-radius: var(--radius-sm);
+    font-size: 20px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  .star:hover, .star.active {
+    background: rgba(245,158,11,0.15);
+    border-color: rgba(245,158,11,0.4);
+    transform: scale(1.1);
+  }
+  .star.active { color: var(--warn); }
+
+  /* ─── Toggle ─── */
+  .toggle-wrap { display: flex; align-items: center; gap: 10px; }
+  .toggle {
+    width: 42px; height: 24px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.2s;
+  }
+  .toggle.on { background: var(--accent); border-color: var(--accent); }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.2s;
+  }
+  .toggle.on::after { transform: translateX(18px); }
+  .toggle-label { font-size: 13px; color: var(--muted); }
+
+  /* ─── Analyze button ─── */
+  #analyze-btn {
+    width: 100%;
+    margin-top: 20px;
+    padding: 16px;
+    background: linear-gradient(135deg, #6c63ff, #a78bfa);
+    border: none;
+    border-radius: var(--radius);
+    color: #fff;
+    font-family: var(--font-body);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  #analyze-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+  #analyze-btn:active { transform: translateY(0); }
+  #analyze-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn-icon { font-size: 18px; }
+
+  /* ─── Spinner ─── */
+  .spinner {
+    width: 20px; height: 20px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ─── Sidebar metadata ─── */
+  .meta-group { margin-bottom: 20px; }
+  .meta-group:last-child { margin-bottom: 0; }
+  .num-input-wrap { position: relative; }
+  .num-input-wrap input { padding-right: 40px; }
+  .num-unit {
+    position: absolute;
+    right: 12px; top: 50%;
+    transform: translateY(-50%);
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  /* ─── Result panel ─── */
+  #result-panel {
+    margin-top: 24px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    overflow: hidden;
+    display: none;
+    animation: slideUp 0.35s cubic-bezier(0.22,1,0.36,1);
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .result-header {
+    padding: 24px 28px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .result-header.fake { background: var(--danger-bg); box-shadow: var(--glow-fake); }
+  .result-header.real { background: var(--success-bg); box-shadow: var(--glow-real); }
+
+  .verdict-icon {
+    width: 52px; height: 52px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px;
+    flex-shrink: 0;
+  }
+  .verdict-icon.fake { background: rgba(255,77,109,0.15); }
+  .verdict-icon.real { background: rgba(34,211,160,0.15); }
+
+  .verdict-text h2 {
+    font-family: var(--font-serif);
+    font-size: 26px;
+    font-weight: 400;
+    color: #fff;
+  }
+  .verdict-text h2.fake { color: var(--danger); }
+  .verdict-text h2.real { color: var(--success); }
+  .verdict-text p { font-size: 13px; color: var(--muted); margin-top: 3px; }
+
+  /* ─── Confidence bar ─── */
+  .conf-section { padding: 20px 28px; border-bottom: 1px solid var(--border); }
+  .conf-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .conf-label { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; }
+  .conf-value { font-family: var(--font-mono); font-size: 22px; color: var(--text); font-weight: 500; }
+  .conf-track {
+    height: 8px;
+    background: var(--surface2);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+  .conf-fill {
+    height: 100%;
+    border-radius: 100px;
+    transition: width 0.8s cubic-bezier(0.22,1,0.36,1);
+  }
+  .conf-fill.fake { background: linear-gradient(90deg, #ff4d6d, #ff6b8a); }
+  .conf-fill.real { background: linear-gradient(90deg, #22d3a0, #34d399); }
+
+  /* ─── Probability bars ─── */
+  .prob-section { padding: 20px 28px; border-bottom: 1px solid var(--border); }
+  .prob-section h3 { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 14px; }
+  .prob-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .prob-row:last-child { margin-bottom: 0; }
+  .prob-name { font-size: 13px; width: 52px; flex-shrink: 0; }
+  .prob-bar-track { flex: 1; height: 6px; background: var(--surface2); border-radius: 100px; overflow: hidden; }
+  .prob-bar-fill { height: 100%; border-radius: 100px; transition: width 0.8s cubic-bezier(0.22,1,0.36,1); }
+  .prob-bar-fill.real-bar { background: var(--success); }
+  .prob-bar-fill.fake-bar { background: var(--danger); }
+  .prob-num { font-family: var(--font-mono); font-size: 13px; color: var(--muted); width: 44px; text-align: right; }
+
+  /* ─── Reasons ─── */
+  .reasons-section { padding: 20px 28px; }
+  .reasons-section h3 { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 14px; }
+  .reason-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 7px 14px;
+    font-size: 13px;
+    color: var(--text);
+    margin: 0 6px 8px 0;
+  }
+  .reason-pill .pill-icon { font-size: 14px; }
+  .reason-pill.warn-pill {
+    background: rgba(245,158,11,0.08);
+    border-color: rgba(245,158,11,0.25);
+    color: #fcd34d;
+  }
+  .reason-pill.ok-pill {
+    background: rgba(34,211,160,0.08);
+    border-color: rgba(34,211,160,0.25);
+    color: var(--success);
+  }
+
+  /* ─── Review preview ─── */
+  .review-preview {
+    margin: 0 28px 20px;
+    padding: 14px 16px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.6;
+    font-style: italic;
+  }
+  .review-preview span { color: var(--text); }
+
+  /* ─── History section ─── */
+  #history-section { margin-top: 48px; }
+  .section-heading {
+    font-family: var(--font-serif);
+    font-size: 24px;
+    font-weight: 400;
+    color: #fff;
+    margin-bottom: 6px;
+  }
+  .section-sub { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+
+  #history-refresh {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 13px;
+    padding: 7px 14px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+    float: right;
+    margin-top: -42px;
+  }
+  #history-refresh:hover { border-color: var(--border2); color: var(--text); }
+
+  #history-list { display: flex; flex-direction: column; gap: 10px; }
+  .history-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    animation: slideUp 0.25s ease;
+  }
+  .hist-badge {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border-radius: 100px;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .hist-badge.fake { background: var(--danger-bg); color: var(--danger); }
+  .hist-badge.real { background: var(--success-bg); color: var(--success); }
+  .hist-review { flex: 1; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hist-conf { font-family: var(--font-mono); font-size: 12px; color: var(--muted); flex-shrink: 0; }
+
+  #history-empty { text-align: center; padding: 40px; color: var(--muted); font-size: 14px; }
+
+  /* ─── Error toast ─── */
+  #error-toast {
+    display: none;
+    margin-top: 14px;
+    padding: 12px 16px;
+    background: rgba(255,77,109,0.1);
+    border: 1px solid rgba(255,77,109,0.25);
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    color: var(--danger);
+  }
+
+  /* ─── Footer ─── */
+  footer {
+    margin-top: 64px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  footer .stack-tag {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .tag {
+    padding: 3px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  
+  <header>
+    <div class="logo-badge"><span class="dot"></span> AI-Powered Detection</div>
+    <h1>Review<em>Scope</em></h1>
+    <p class="subtitle">Spot fake product reviews instantly using DistilBERT embeddings, linguistic analysis, and ensemble machine learning.</p>
+  </header>
+
+  
+  <div class="main-grid">
+
+    <!-- Left: Input card -->
+    <div>
+      <div class="card">
+        <label class="field-label">Review Text</label>
+        <textarea id="review-input" placeholder="Paste a product review here… e.g. 'This product is absolutely amazing! Best purchase I've ever made!!!'"></textarea>
+
+        <div style="margin-top:16px;">
+          <label class="field-label">Or paste a product URL</label>
+          <input type="text" id="url-input" placeholder="https://www.amazon.com/product/..." />
+        </div>
+      </div>
+
+      <!-- Analyze button -->
+      <button id="analyze-btn" onclick="analyzeReview()">
+        <span class="btn-icon">🔍</span>
+        <span id="btn-label">Analyze Review</span>
+        <div class="spinner" id="spinner"></div>
+      </button>
+
+      <div id="error-toast"></div>
+
+      <!-- Result panel -->
+      <div id="result-panel">
+        <div class="result-header" id="result-header">
+          <div class="verdict-icon" id="verdict-icon"></div>
+          <div class="verdict-text">
+            <h2 id="verdict-title"></h2>
+            <p id="verdict-sub"></p>
+          </div>
+        </div>
+
+        <div class="conf-section">
+          <div class="conf-label-row">
+            <span class="conf-label">Confidence Score</span>
+            <span class="conf-value" id="conf-value">—</span>
+          </div>
+          <div class="conf-track">
+            <div class="conf-fill" id="conf-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="prob-section">
+          <h3>Probability Breakdown</h3>
+          <div class="prob-row">
+            <span class="prob-name" style="color:var(--success)">✓ Real</span>
+            <div class="prob-bar-track"><div class="prob-bar-fill real-bar" id="real-bar" style="width:0%"></div></div>
+            <span class="prob-num" id="real-prob">—</span>
+          </div>
+          <div class="prob-row">
+            <span class="prob-name" style="color:var(--danger)">✗ Fake</span>
+            <div class="prob-bar-track"><div class="prob-bar-fill fake-bar" id="fake-bar" style="width:0%"></div></div>
+            <span class="prob-num" id="fake-prob">—</span>
+          </div>
+        </div>
+
+        <div class="reasons-section">
+          <h3>Why this verdict?</h3>
+          <div id="reasons-container"></div>
+        </div>
+
+        <div class="review-preview" id="review-preview" style="display:none">
+          Analyzed text: "<span id="review-text-preview"></span>"
+        </div>
+      </div>
+    </div>
+
+    
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card">
+        <div class="meta-group">
+          <label class="field-label">Star Rating</label>
+          <div class="star-row" id="star-row">
+            <div class="star" data-val="1" onclick="setStar(1)">★</div>
+            <div class="star" data-val="2" onclick="setStar(2)">★</div>
+            <div class="star" data-val="3" onclick="setStar(3)">★</div>
+            <div class="star" data-val="4" onclick="setStar(4)">★</div>
+            <div class="star" data-val="5" onclick="setStar(5)">★</div>
+          </div>
+          <input type="hidden" id="rating-val" value="3" />
+        </div>
+
+        <div class="meta-group">
+          <label class="field-label">Verified Purchase</label>
+          <div class="toggle-wrap">
+            <div class="toggle" id="verified-toggle" onclick="toggleVerified()"></div>
+            <span class="toggle-label" id="verified-label">No</span>
+          </div>
+        </div>
+
+        <div class="meta-group">
+          <label class="field-label">Reviewer's Total Reviews</label>
+          <div class="num-input-wrap">
+            <input type="number" id="review-count" value="10" min="0" />
+            <span class="num-unit">reviews</span>
+          </div>
+        </div>
+
+        <div class="meta-group">
+          <label class="field-label">Account Age</label>
+          <div class="num-input-wrap">
+            <input type="number" id="account-age" value="180" min="0" />
+            <span class="num-unit">days</span>
+          </div>
+        </div>
+      </div>
+
+      
+      <div class="card">
+        <label class="field-label">Quick Examples</label>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <button class="example-btn" onclick="loadExample('fake')">⚠️ Load fake review</button>
+          <button class="example-btn" onclick="loadExample('real')">✅ Load real review</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History section -->
+  <div id="history-section">
+    <h2 class="section-heading">Recent Analyses</h2>
+    <p class="section-sub">Last 10 predictions from this session.</p>
+    <button id="history-refresh" onclick="loadHistory()">↻ Refresh</button>
+    <div id="history-list"><div id="history-empty">No analyses yet. Run one above to get started!</div></div>
+  </div>
+
+  <!-- Footer -->
+  <footer>
+    <span>ReviewScope v2 — Fake Review Detector</span>
+    <div class="stack-tag">
+      <span class="tag">DistilBERT</span>
+      <span class="tag">XGBoost</span>
+      <span class="tag">Flask API</span>
+      <span class="tag">:5000</span>
+    </div>
+  </footer>
+
+</div>
+
+<style>
+  .example-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 13px;
+    padding: 9px 14px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .example-btn:hover { border-color: var(--border2); color: var(--text); }
+</style>
+
+<script>
+  const API = "http://127.0.0.1:5000";
+
+  let starVal = 3;
+  let verifiedVal = false;
+
+  // rating 
+  setStar(3);
+  function setStar(n) {
+    starVal = n;
+    document.getElementById('rating-val').value = n;
+    document.querySelectorAll('.star').forEach(s => {
+      s.classList.toggle('active', parseInt(s.dataset.val) <= n);
+    });
+  }
+
+  // ─── Verified toggle ───
+  function toggleVerified() {
+    verifiedVal = !verifiedVal;
+    const t = document.getElementById('verified-toggle');
+    const l = document.getElementById('verified-label');
+    t.classList.toggle('on', verifiedVal);
+    l.textContent = verifiedVal ? 'Yes' : 'No';
+  }
+
+  const EXAMPLES = {
+    fake: {
+      text: "AMAZING!!! Best product EVER!!! I absolutely LOVE LOVE LOVE this!!! Everyone needs to buy this NOW! Free shipping too! Incredible deal! Perfect in every single way! Must buy!!! Limited time offer!! You will not regret this purchase!! Fantastic quality!!! 5 stars!",
+      rating: 5, verified: false, count: 1, age: 3
+    },
+    real: {
+      text: "I bought this for my morning commute. The build quality is decent for the price point — the lid fits snugly and doesn't leak even when tossed in my bag. My only gripe is that it's not fully dishwasher safe; the inner lining needs to be hand-washed. Coffee stayed warm for about 4 hours. Would recommend if you're on a budget.",
+      rating: 4, verified: true, count: 47, age: 620
+    }
+  };
+
+  function loadExample(type) {
+    const ex = EXAMPLES[type];
+    document.getElementById('review-input').value = ex.text;
+    setStar(ex.rating);
+    if (verifiedVal !== ex.verified) toggleVerified();
+    document.getElementById('review-count').value = ex.count;
+    document.getElementById('account-age').value = ex.age;
+    document.getElementById('url-input').value = '';
+  }
+
+  // ─── Main analyze function ───
+  async function analyzeReview() {
+    const review = document.getElementById('review-input').value.trim();
+    const url    = document.getElementById('url-input').value.trim();
+    const count  = parseInt(document.getElementById('review-count').value) || 1;
+    const age    = parseInt(document.getElementById('account-age').value) || 0;
+
+    if (!review && !url) {
+      showError("Please enter a review or URL before analyzing.");
+      return;
+    }
+
+    setLoading(true);
+    hideError();
+
+    try {
+      const res = await fetch(`${API}/predict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          review, url,
+          verified: verifiedVal,
+          review_count: count,
+          account_age: age,
+          rating: starVal
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.reasons?.[0] || `Server error ${res.status}`);
+      }
+
+      const data = await res.json();
+      showResult(data);
+      loadHistory();
+    } catch (e) {
+      showError(`Could not reach API: ${e.message}. Make sure Flask is running on port 5000.`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function setLoading(on) {
+    const btn = document.getElementById('analyze-btn');
+    const lbl = document.getElementById('btn-label');
+    const sp  = document.getElementById('spinner');
+    btn.disabled = on;
+    lbl.textContent = on ? 'Analyzing…' : 'Analyze Review';
+    sp.style.display = on ? 'block' : 'none';
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('error-toast');
+    el.textContent = '⚠️ ' + msg;
+    el.style.display = 'block';
+  }
+  function hideError() {
+    document.getElementById('error-toast').style.display = 'none';
+  }
+
+  function showResult(data) {
+    const isFake  = data.label === 1;
+    const conf    = data.confidence;
+    const confPct = Math.round(conf * 100);
+    const realPct = Math.round((1 - conf) * 100);
+
+    const panel  = document.getElementById('result-panel');
+    const header = document.getElementById('result-header');
+    const icon   = document.getElementById('verdict-icon');
+    const title  = document.getElementById('verdict-title');
+    const sub    = document.getElementById('verdict-sub');
+
+    header.className = 'result-header ' + (isFake ? 'fake' : 'real');
+    icon.className   = 'verdict-icon '  + (isFake ? 'fake' : 'real');
+    icon.textContent = isFake ? '🚨' : '✅';
+    title.className  = isFake ? 'fake' : 'real';
+    title.textContent = isFake ? 'Fake Review Detected' : 'Genuine Review';
+    sub.textContent  = isFake
+      ? `${confPct}% probability of being computer-generated or misleading`
+      : `${realPct}% probability of being an authentic customer review`;
+
+    // Confidence bar
+    const fill = document.getElementById('conf-fill');
+    fill.className = 'conf-fill ' + (isFake ? 'fake' : 'real');
+    document.getElementById('conf-value').textContent = confPct + '%';
+    setTimeout(() => { fill.style.width = confPct + '%'; }, 50);
+
+    // Prob bars
+    setTimeout(() => {
+      document.getElementById('real-bar').style.width = realPct + '%';
+      document.getElementById('fake-bar').style.width = confPct + '%';
+    }, 50);
+    document.getElementById('real-prob').textContent = realPct + '%';
+    document.getElementById('fake-prob').textContent = confPct + '%';
+
+    // Reasons
+    const icons = {
+      'CAPITAL': '🔠', 'exclamation': '❗', 'repetition': '🔁',
+      'promotional': '📣', 'spam': '📣', 'vocabulary': '📚',
+      'sentiment': '😃', 'short': '✂️', '5-star': '⭐',
+      'ML model': '🤖', 'No suspicious': '🟢'
+    };
+    const container = document.getElementById('reasons-container');
+    container.innerHTML = '';
+    (data.reasons || []).forEach(r => {
+      const pill = document.createElement('span');
+      const iconKey = Object.keys(icons).find(k => r.includes(k));
+      const isOk = r.includes('No suspicious');
+      pill.className = 'reason-pill' + (isOk ? ' ok-pill' : (isFake ? ' warn-pill' : ''));
+      pill.innerHTML = `<span class="pill-icon">${icons[iconKey] || (isFake ? '⚠️' : '✅')}</span>${r}`;
+      container.appendChild(pill);
+    });
+
+    // Review preview
+    if (data.review_used) {
+      const prev = document.getElementById('review-preview');
+      document.getElementById('review-text-preview').textContent =
+        data.review_used.slice(0, 180) + (data.review_used.length > 180 ? '…' : '');
+      prev.style.display = 'block';
+    }
+
+    panel.style.display = 'block';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ─── History ───
+  async function loadHistory() {
+    try {
+      const res  = await fetch(`${API}/history`);
+      const data = await res.json();
+      renderHistory(data);
+    } catch {
+      // API not reachable yet
+    }
+  }
+
+  function renderHistory(items) {
+    const list = document.getElementById('history-list');
+    const empty = document.getElementById('history-empty');
+    if (!items || items.length === 0) {
+      list.innerHTML = '';
+      list.appendChild(empty || (() => {
+        const d = document.createElement('div');
+        d.id = 'history-empty';
+        d.textContent = 'No analyses yet.';
+        return d;
+      })());
+      return;
+    }
+    list.innerHTML = '';
+    [...items].reverse().slice(0, 10).forEach(item => {
+      const isFake = item.result && item.result.includes('Fake');
+      const conf   = Math.round((item.confidence || 0) * 100);
+      const el = document.createElement('div');
+      el.className = 'history-item';
+      el.innerHTML = `
+        <span class="hist-badge ${isFake ? 'fake' : 'real'}">${isFake ? 'Fake' : 'Real'}</span>
+        <span class="hist-review">${item.review || '—'}</span>
+        <span class="hist-conf">${conf}%</span>
+      `;
+      list.appendChild(el);
+    });
+  }
+
+  // Load history on page load
+  loadHistory();
+
+  // Keyboard shortcut: Ctrl/Cmd + Enter
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyzeReview();
+  });
+</script>
+</body>
+</html>
